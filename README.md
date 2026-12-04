@@ -102,7 +102,8 @@ Browser ──/api/plan─────▶ Django ──▶ TomTom truck routing 
 5. **Route stats.** Each checkpoint covers the road halfway to its neighbours, so the miles per level add up to the
    route length. Average risk = distance-weighted mean level (Low 0 … No Travel 4).
 6. **Recommendation** ([`risk.recommend`](backend/planner/risk.py)). Routes are sorted by:
-   No Travel miles → Severe miles → High miles → average risk → travel time. The UI shows which criterion decided it.
+   No Travel miles → Severe miles → High miles → average risk → travel time. Every route card shows the criterion that
+   decided its place: why the winner won, and why each other route lost.
 7. **Heatmap.** A grid of cells around all routes (one cell of margin on each side, about 100–300 cells). The forecast
    for hours 0–48 after departure, already rated with the same risk rules and load, is fetched **once**.
    Every cell carries all 49 levels, so moving the slider only changes which property the WebGL paint expression
@@ -119,7 +120,7 @@ Browser ──/api/plan─────▶ Django ──▶ TomTom truck routing 
 | 35–44 mph and load > 40,000 lb | Severe. |
 | Where do No Travel miles rank? | Before Severe miles. Otherwise a route through No Travel weather could win just because it has fewer *Severe* miles. If every route has No Travel miles, the UI suggests a later departure. |
 | Wind measure | Sustained wind at 10 m (not gusts), as the table lists one wind value. |
-| Ties in the ranking | Miles are compared to 0.1 mi and average risk to 0.01: exactly what the UI shows. |
+| Ties in the ranking | Miles are compared to 0.1 mi and average risk to **0.1**, exactly as the UI shows them. Smaller average gaps mostly come from the *same* risky miles spread over a longer route (20 Moderate miles over 1,640 mi averages lower than over 1,331 mi), and they must not outweigh hours of travel time. |
 | Heatmap hour 0 | Departure time (rounded down to the hour), so the slider always covers the trip. |
 
 ### Validation
@@ -151,8 +152,8 @@ Dockerfile           one-service production image
 ## Walkthrough (about 3 minutes)
 
 1. Enter **Chicago, IL → Minneapolis, MN**, departure tomorrow morning, load **42,000 lb**, checkpoints every **10 mi**.
-2. **Find safest route.** The map fits to 3 routes. The recommended one is blue and starred, with the reason under its card
-   (e.g. "Fewest Severe miles: 0 mi vs 20 mi on Route B").
+2. **Find safest route.** The map fits to 3 routes. The recommended one is blue and starred. Every card says why it
+   won or lost (e.g. "Fewer Severe miles: 0 mi vs 20 mi on Route B" / "Route A has shorter travel time: 18h 20m vs 22h 14m").
 3. Each card: travel time, distance, arrival, traffic delay, a bar of miles per risk level, and average risk.
 4. Click a checkpoint: mile, ETA, level, wind/rain/snow at that ETA, and what caused the level.
    Click a route line, label or card to switch the highlighted route.

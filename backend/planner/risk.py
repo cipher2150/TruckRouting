@@ -46,10 +46,11 @@ def route_stats(checkpoints):
         miles[cp["level"]] += end - start
     total = sum(miles)
     avg = sum(level * m for level, m in enumerate(miles)) / total if total else 0.0
-    # Rounded here so ranking compares exactly what the UI shows.
+    # Rounded here so ranking compares exactly what the UI shows. Average to 1 decimal: smaller gaps mostly come
+    # from the same risky miles spread over a longer route, and must not outweigh hours of travel time.
     return {
         "miles": [round(m, 1) for m in miles],
-        "avg_risk": round(avg, 2),
+        "avg_risk": round(avg, 1),
         "max_level": max(cp["level"] for cp in checkpoints),
     }
 
@@ -71,21 +72,34 @@ def _duration(seconds):
 
 # One entry per rank_key element: how to describe it when it decides the recommendation.
 CRITERIA = (
-    ("Fewest No Travel miles", _miles),
-    ("Fewest Severe miles", _miles),
-    ("Fewest High miles", _miles),
-    ("Lowest average risk", "{:g}".format),
-    ("Shortest travel time", _duration),
+    ("Fewer No Travel miles", _miles),
+    ("Fewer Severe miles", _miles),
+    ("Fewer High miles", _miles),
+    ("Lower average risk", "{:g}".format),
+    ("Shorter travel time", _duration),
 )
 
 
-def recommend(routes):
-    """Sorts routes best-first and returns a one-line reason the winner beat the runner-up."""
-    ranked = sorted(routes, key=rank_key)
-    if len(ranked) < 2:
-        return ranked, "Only one route is available."
-    best, runner_up = ranked[0], ranked[1]
-    for (label, fmt), a, b in zip(CRITERIA, rank_key(best), rank_key(runner_up)):
+def _why(winner, loser):
+    """(phrase, winner value, loser value) for the first criterion that separates them, or None if tied."""
+    for (phrase, fmt), a, b in zip(CRITERIA, rank_key(winner), rank_key(loser)):
         if a != b:
-            return ranked, f"{label}: {fmt(a)} vs {fmt(b)} on {runner_up['name']}."
-    return ranked, f"Tied with {runner_up['name']} on every criterion."
+            return phrase, fmt(a), fmt(b)
+    return None
+
+
+def recommend(routes):
+    """Sorts routes best-first. Returns (ranked, reasons): reasons[0] says why the winner beat the runner-up,
+    reasons[i] why ranked[i] lost to the winner."""
+    ranked = sorted(routes, key=rank_key)
+    best = ranked[0]
+    if len(ranked) == 1:
+        return ranked, ["Only one route is available."]
+    why = _why(best, ranked[1])
+    reasons = [f"{why[0]}: {why[1]} vs {why[2]} on {ranked[1]['name']}." if why
+               else f"Tied with {ranked[1]['name']} on every criterion."]
+    for other in ranked[1:]:
+        why = _why(best, other)
+        reasons.append(f"{best['name']} has {why[0][0].lower() + why[0][1:]}: {why[1]} vs {why[2]}." if why
+                       else f"Tied with {best['name']} on every criterion.")
+    return ranked, reasons

@@ -19,7 +19,7 @@ function RiskBar({ miles }) {
   )
 }
 
-function RouteCard({ route, recommended, reason, selected, onSelect }) {
+function RouteCard({ route, recommended, selected, onSelect }) {
   const { stats } = route
   const risky = stats.miles.map((mi, level) => [level, mi]).filter(([level, mi]) => level > 0 && mi > 0)
   return (
@@ -52,11 +52,9 @@ function RouteCard({ route, recommended, reason, selected, onSelect }) {
             : risky.map(([level, mi]) => `${LEVELS[level]} ${fmtMiles(mi)}`).join(' · ')}
           {' · '}avg risk {stats.avg_risk}
         </Typography>
-        {recommended && (
-          <Typography variant="caption" color="success.dark" component="div" sx={{ mt: 0.5 }}>
-            {reason}
-          </Typography>
-        )}
+        <Typography variant="caption" color={recommended ? 'success.dark' : 'text.secondary'} component="div" sx={{ mt: 0.5 }}>
+          {route.reason}
+        </Typography>
       </CardActionArea>
     </Card>
   )
@@ -77,7 +75,6 @@ export default function RouteCards({ plan, selected, onSelect }) {
           key={r.id}
           route={r}
           recommended={r.id === plan.recommended}
-          reason={plan.reason}
           selected={r.id === selected}
           onSelect={onSelect}
         />

@@ -51,9 +51,10 @@ class RouteRankingTest(SimpleTestCase):
     def test_no_travel_ranks_below_severe(self):
         severe = route("Severe", [(0, SEVERE), (10, LOW)])
         blocked = route("Blocked", [(0, NO_TRAVEL), (10, LOW)])
-        ranked, reason = risk.recommend([blocked, severe])
+        ranked, reasons = risk.recommend([blocked, severe])
         self.assertEqual(ranked[0]["name"], "Severe")
-        self.assertEqual(reason, "Fewest No Travel miles: 0 mi vs 5 mi on Blocked.")
+        self.assertEqual(reasons, ["Fewer No Travel miles: 0 mi vs 5 mi on Blocked.",
+                                   "Severe has fewer No Travel miles: 0 mi vs 5 mi."])
 
     def test_order_severe_then_high_then_avg_then_time(self):
         a = route("A", [(0, SEVERE), (10, LOW)], duration_s=100)
@@ -63,9 +64,18 @@ class RouteRankingTest(SimpleTestCase):
         d = route("D", [(0, LOW), (10, LOW)], duration_s=9000)
         self.assertEqual(risk.recommend([c, d])[0][0]["name"], "D")
         e = route("E", [(0, LOW), (10, LOW)], duration_s=5400)
-        ranked, reason = risk.recommend([d, e])
+        ranked, reasons = risk.recommend([d, e])
         self.assertEqual(ranked[0]["name"], "E")
-        self.assertEqual(reason, "Shortest travel time: 1h 30m vs 2h 30m on D.")
+        self.assertEqual(reasons[0], "Shorter travel time: 1h 30m vs 2h 30m on D.")
+
+    def test_same_risky_miles_on_a_longer_route_do_not_beat_a_faster_route(self):
+        # Real case: 20 Moderate miles on each route; the longer ones only had a lower average because of dilution.
+        short = route("A", [(0, MODERATE), (40, LOW), (1331, LOW)], duration_s=66_000)
+        long = route("C", [(0, MODERATE), (40, LOW), (1640, LOW)], duration_s=80_040)
+        ranked, reasons = risk.recommend([long, short])
+        self.assertEqual(ranked[0]["name"], "A")
+        self.assertEqual(reasons, ["Shorter travel time: 18h 20m vs 22h 14m on C.",
+                                   "A has shorter travel time: 18h 20m vs 22h 14m."])
 
 
 class GeoTest(SimpleTestCase):

@@ -122,7 +122,9 @@ def plan(request):
             "checkpoints": cps,
             "stats": risk.route_stats(cps),
         })
-    ranked, reason = risk.recommend(out)
+    ranked, reasons = risk.recommend(out)
+    for r, why in zip(ranked, reasons):
+        r["reason"] = why
 
     hours = HEATMAP_HOURS + 1  # hour 0 through hour 48
     heat_cells = [
@@ -137,7 +139,6 @@ def plan(request):
         "departure": round(depart_ts),
         "load_lb": load_lb,
         "recommended": ranked[0]["id"],
-        "reason": reason,
         "routes": ranked,
         "heatmap": {"start": start, "lat_step": lat_step, "lon_step": lon_step, "cells": heat_cells},
     })
