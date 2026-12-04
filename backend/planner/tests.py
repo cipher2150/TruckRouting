@@ -1,0 +1,86 @@
+from django.test import SimpleTestCase
+
+from . import geo, risk
+from .risk import HIGH, LOW, MODERATE, NO_TRAVEL, SEVERE
+
+
+class RiskRulesTest(SimpleTestCase):
+    def level(self, wind=0, rain=0, snow=0, load=0):
+        return risk.assess(wind, rain, snow, load)[0]
+
+    def test_wind_bands_edges_go_up(self):
+        for mph, want in [(24.9, LOW), (25, MODERATE), (34.9, MODERATE), (35, HIGH), (44.9, HIGH),
+                          (45, SEVERE), (54.9, SEVERE), (55, NO_TRAVEL)]:
+            self.assertEqual(self.level(wind=mph), want, mph)
+
+    def test_rain_bands_top_is_strict(self):
+        for inch, want in [(0.09, LOW), (0.10, MODERATE), (0.25, HIGH), (0.50, SEVERE), (1.00, SEVERE),
+                           (1.01, NO_TRAVEL)]:
+            self.assertEqual(self.level(rain=inch), want, inch)
+
+    def test_snow_bands_top_is_strict(self):
+        for inch, want in [(0.4, LOW), (0.5, MODERATE), (1.0, HIGH), (2.0, SEVERE), (3.0, SEVERE),
+                           (3.1, NO_TRAVEL)]:
+            self.assertEqual(self.level(snow=inch), want, inch)
+
+    def test_load_rules(self):
+        self.assertEqual(risk.assess(60, 0, 0, 0), (NO_TRAVEL, "wind"))
+        self.assertEqual(risk.assess(50, 0, 0, 30_000), (SEVERE, "wind"))
+        self.assertEqual(risk.assess(50, 0, 0, 30_001), (NO_TRAVEL, "wind+load"))
+        self.assertEqual(risk.assess(40, 0, 0, 40_000), (HIGH, "wind"))
+        self.assertEqual(risk.assess(40, 0, 0, 40_001), (SEVERE, "wind+load"))
+        self.assertEqual(risk.assess(30, 0, 0, 80_000), (MODERATE, "wind"))
+
+    def test_worst_condition_wins(self):
+        self.assertEqual(risk.assess(26, 0, 1.2, 0), (HIGH, "snow"))
+        self.assertEqual(risk.assess(5, 0, 0, 0), (LOW, None))
+
+
+def route(name, levels_by_mile, duration_s=3600):
+    cps = [{"mile": m, "level": lvl} for m, lvl in levels_by_mile]
+    return {"name": name, "duration_s": duration_s, "stats": risk.route_stats(cps)}
+
+
+class RouteRankingTest(SimpleTestCase):
+    def test_each_checkpoint_covers_half_way_to_neighbours(self):
+        stats = route("A", [(0, LOW), (10, SEVERE), (20, LOW), (25, HIGH)])["stats"]
+        self.assertEqual(stats["miles"], [12.5, 0, 2.5, 10.0, 0])
+        self.assertEqual(stats["avg_risk"], 1.4)
+        self.assertEqual(stats["max_level"], SEVERE)
+
+    def test_no_travel_ranks_below_severe(self):
+        severe = route("Severe", [(0, SEVERE), (10, LOW)])
+        blocked = route("Blocked", [(0, NO_TRAVEL), (10, LOW)])
+        ranked, reason = risk.recommend([blocked, severe])
+        self.assertEqual(ranked[0]["name"], "Severe")
+        self.assertEqual(reason, "Fewest No Travel miles: 0 mi vs 5 mi on Blocked.")
+
+    def test_order_severe_then_high_then_avg_then_time(self):
+        a = route("A", [(0, SEVERE), (10, LOW)], duration_s=100)
+        b = route("B", [(0, HIGH), (10, HIGH)], duration_s=200)
+        self.assertEqual(risk.recommend([a, b])[0][0]["name"], "B")
+        c = route("C", [(0, MODERATE), (10, LOW)], duration_s=900)
+        d = route("D", [(0, LOW), (10, LOW)], duration_s=9000)
+        self.assertEqual(risk.recommend([c, d])[0][0]["name"], "D")
+        e = route("E", [(0, LOW), (10, LOW)], duration_s=5400)
+        ranked, reason = risk.recommend([d, e])
+        self.assertEqual(ranked[0]["name"], "E")
+        self.assertEqual(reason, "Shortest travel time: 1h 30m vs 2h 30m on D.")
+
+
+class GeoTest(SimpleTestCase):
+    def test_checkpoints_every_interval_plus_destination(self):
+        points = [(0.0, 0.0), (1.0, 0.0)]  # ~69.1 mi due north
+        length_m = geo.haversine_mi(*points) * geo.METERS_PER_MILE
+        cps = geo.checkpoints(points, [(0, 0), (1, 3600)], length_m, 25)
+        self.assertEqual([c["mile"] for c in cps], [0, 25, 50, 69.1])
+        self.assertAlmostEqual(cps[1]["lat"], 25 / 69.09, places=3)
+        self.assertAlmostEqual(cps[1]["secs"], 3600 * 25 / 69.09, delta=1)
+        self.assertEqual(cps[-1]["secs"], 3600)
+
+    def test_corridor_covers_route_with_one_cell_margin(self):
+        lat_step, lon_step, cells = geo.corridor_cells([[(40.0, -100.0), (41.0, -99.0)]])
+        self.assertGreaterEqual(lat_step, geo.MIN_CELL_DEG)
+        for lat, lon in [(40.0, -100.0), (41.0, -99.0)]:
+            near = [c for c in cells if abs(c[0] - lat) <= lat_step and abs(c[1] - lon) <= lon_step]
+            self.assertGreaterEqual(len(near), 4)
