@@ -5,81 +5,6 @@ Helps a truck driver pick the safest of 3 routes. For each route it checks the f
 and recommends a route. A heatmap with a 0–48 h slider shows how the weather along the corridor changes after departure.
 
 **Stack:** React 19 + MUI 9 + MapLibre (WebGL) · Django 6 (stateless JSON API) · TomTom · Open-Meteo · OpenFreeMap
-
----
-
-## Quick start (local)
-
-Needs Python 3.11+ and Node 20.19+ (or 22.12+).
-
-```bash
-cp .env.example .env              # then paste your TomTom key into TOMTOM_API_KEY (guide below)
-
-# API: http://127.0.0.1:8000
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py runserver
-
-# UI: http://localhost:5173 (second terminal; /api is proxied to Django)
-cd frontend
-npm install
-npm run dev
-```
-
-Tests (risk bands, load rules, mile accounting, ranking, checkpoint sampling):
-
-```bash
-cd backend && python manage.py test planner
-```
-
-## Get your TomTom API key (free, no credit card)
-
-TomTom handles truck routing (with load weight) and the origin/destination search. It is the only key the app needs.
-
-1. Open <https://developer.tomtom.com> and click **Register** (or **Sign up**).
-2. Fill in the form and confirm the email TomTom sends you.
-3. Log in and open your **Dashboard**, then **Keys**. A default key is created for you; it already covers
-   the Routing API and Search API.
-4. Copy the key into `.env` as `TOMTOM_API_KEY=...` and restart `runserver`.
-5. Check: `curl "http://127.0.0.1:8000/api/geocode?q=Chicago"` should list places.
-
-The free plan allows 2,500 requests a day. One trip plan is 1 routing request; each search pause while typing is 1 search request.
-The key stays on the server: the browser only ever calls `/api/*`.
-
-The other services need no setup:
-* **Open-Meteo** (weather): no key. The free API is for non-commercial use (10,000 calls/day). For commercial use,
-  buy a key and set `OPEN_METEO_URL=https://customer-api.open-meteo.com/v1/forecast` and `OPEN_METEO_API_KEY`.
-* **OpenFreeMap** (base map tiles): no key, no limits.
-
-## Deploy (one Docker service)
-
-The `Dockerfile` builds the React app and serves it from Django (WhiteNoise) next to `/api`. One service,
-same origin, no CORS. It runs on any Docker host: Render, Railway, Fly.io, Cloud Run.
-
-**Render, step by step**
-1. Push this folder to a GitHub repository.
-2. On <https://dashboard.render.com>: **New → Web Service**, then connect the repository. Render detects the Dockerfile.
-3. Pick the **Free** instance type.
-4. Add environment variables:
-   * `TOMTOM_API_KEY` = your key
-   * `DJANGO_ALLOWED_HOSTS` = `<your-service>.onrender.com`
-   * `DJANGO_DEBUG` = `false`
-5. **Create Web Service**. When the build finishes, open the `.onrender.com` URL.
-
-To test the image locally: `docker build -t truck-routing . && docker run -p 8000:8000 --env-file .env truck-routing`.
-
-## Configuration
-
-| Variable | Required | Default | Purpose |
-|---|---|---|---|
-| `TOMTOM_API_KEY` | yes | none | Routing + place search |
-| `DJANGO_ALLOWED_HOSTS` | in production | `localhost,127.0.0.1` | Hostnames the server answers |
-| `DJANGO_DEBUG` | no | `false` | `true` for local development only |
-| `OPEN_METEO_URL` / `OPEN_METEO_API_KEY` | no | public free endpoint | Commercial Open-Meteo |
-| `TOMTOM_BASE_URL` | no | `https://api.tomtom.com` | TomTom endpoint |
-| `VITE_MAP_STYLE_URL` | no | OpenFreeMap Positron | Base map style (frontend build time) |
-
 ## How it works
 
 ```
@@ -148,22 +73,3 @@ frontend/src/
   lib.js             level names/colours, formatting, fetch helper
 Dockerfile           one-service production image
 ```
-
-## Walkthrough (about 3 minutes)
-
-1. Enter **Chicago, IL → Minneapolis, MN**, departure tomorrow morning, load **42,000 lb**, checkpoints every **10 mi**.
-2. **Find safest route.** The map fits to 3 routes. The recommended one is blue and starred. Every card says why it
-   won or lost (e.g. "Fewer Severe miles: 0 mi vs 20 mi on Route B" / "Route A has shorter travel time: 18h 20m vs 22h 14m").
-3. Each card: travel time, distance, arrival, traffic delay, a bar of miles per risk level, and average risk.
-4. Click a checkpoint: mile, ETA, level, wind/rain/snow at that ETA, and what caused the level.
-   Click a route line, label or card to switch the highlighted route.
-5. Drag the **heatmap slider** from 0 h to 48 h to watch the weather move across the corridor. Hover a cell for its values.
-6. Change the load to **25,000 lb** and plan again. Wind in the 35–54 mph range rates lower, because the load rules no longer apply.
-
-## Known limits
-* ETAs use TomTom's travel time and don't include driver rest breaks or fuel stops.
-* Load weight is passed to TomTom as the vehicle weight. Real gross weight is higher (truck + trailer), so weight-limited roads
-  are under-checked; add a tare-weight field if that matters.
-* TomTom sometimes finds fewer than 3 distinct routes for short trips; the UI says so.
-* Free tiers: TomTom 2,500 requests/day; Open-Meteo 10,000 calls/day (each location counts). A long trip
-  at 10-mile spacing uses about 500–700 Open-Meteo calls.
