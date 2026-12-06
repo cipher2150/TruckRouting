@@ -33,3 +33,8 @@ TOMTOM_API_KEY = os.getenv("TOMTOM_API_KEY", "")
 TOMTOM_BASE_URL = os.getenv("TOMTOM_BASE_URL", "https://api.tomtom.com")
 OPEN_METEO_URL = os.getenv("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
 OPEN_METEO_API_KEY = os.getenv("OPEN_METEO_API_KEY", "")  # only for the paid commercial endpoint
+# Locations one plan may request. Free tier allows 600/minute; raise it with a paid key.
+OPEN_METEO_MAX_LOCATIONS = int(os.getenv("OPEN_METEO_MAX_LOCATIONS", "580"))
+
+# In-process forecast cache (per server process). Default MAX_ENTRIES (300) is below one plan's locations.
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "OPTIONS": {"MAX_ENTRIES": 20_000}}}

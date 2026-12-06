@@ -1,6 +1,7 @@
 import math
 from datetime import datetime, timedelta, timezone
 
+from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
@@ -11,6 +12,7 @@ HEATMAP_HOURS = 48
 MAX_DAYS_AHEAD = 7  # departure + trip + 48 h heatmap must fit in Open-Meteo's ~15-day forecast
 MAX_LOAD_LB = 200_000
 ROUTE_NAMES = "ABC"
+MIN_HEAT_CELLS = 60  # leave room for at least a coarse heatmap
 
 
 def _error(message, status):
@@ -92,7 +94,17 @@ def plan(request):
         last_eta = depart_ts + max(c["secs"] for r in routes for c in r["checkpoints"])
         end = max(math.ceil(last_eta / 3600) * 3600, start + HEATMAP_HOURS * 3600)
         cp_keys = sorted({_wx_key(c["lat"], c["lon"]) for r in routes for c in r["checkpoints"]})
-        lat_step, lon_step, cells = geo.corridor_cells([r["points"] for r in routes])
+        budget = settings.OPEN_METEO_MAX_LOCATIONS
+        if len(cp_keys) > budget - MIN_HEAT_CELLS:
+            return _error(f"This trip needs {len(cp_keys)} weather checkpoints, more than the weather service allows "
+                          "per minute. Choose a wider checkpoint interval.", 400)
+        # Every location counts as one Open-Meteo call: coarsen the heatmap until the whole plan fits the budget.
+        across = geo.HEATMAP_CELLS_ACROSS
+        while True:
+            lat_step, lon_step, cells = geo.corridor_cells([r["points"] for r in routes], across)
+            if len(cp_keys) + len(cells) <= budget or across <= 4:
+                break
+            across -= 2
         weather = providers.hourly_weather(cp_keys + cells, start, end)
     except providers.ProviderError as e:
         return _error(str(e), 502)

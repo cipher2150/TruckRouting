@@ -5,9 +5,11 @@ from urllib.parse import quote
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 TIMEOUT_S = 25
 KG_PER_LB = 0.45359237
+WEATHER_CACHE_S = 30 * 60  # forecasts update hourly at most
 WEATHER_BATCH = 100  # Open-Meteo answers 414 (URL too long) near 600 points and slows down well before that
 
 
@@ -126,16 +128,24 @@ def hourly_weather(locations, start_ts, end_ts):
         data = _get(settings.OPEN_METEO_URL, params, "Open-Meteo")
         return data if isinstance(data, list) else [data]  # one location comes back as an object
 
-    chunks = [locations[i:i + WEATHER_BATCH] for i in range(0, len(locations), WEATHER_BATCH)]
+    # Re-planning the same trip (or changing only the load) reuses forecasts instead of spending rate limit.
+    keys = [f"wx:{lat:.4f},{lon:.4f}:{start_ts}:{end_ts}" for lat, lon in locations]
+    found = cache.get_many(keys)
+    missing = [(loc, key) for loc, key in zip(locations, keys) if key not in found]
+    todo = [loc for loc, _ in missing]
+    chunks = [todo[i:i + WEATHER_BATCH] for i in range(0, len(todo), WEATHER_BATCH)]
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = [loc for batch in pool.map(fetch, chunks) for loc in batch]
     # shortcut: a missing hourly value (null) counts as calm/dry; show "no data" instead if gaps ever appear.
-    return [
-        {
+    fresh = {
+        key: {
             "wind": [w or 0.0 for w in h["wind_speed_10m"]],
             # Rounded to the API's own precision so float noise can't push a value across a threshold.
             "rain": [round((r or 0.0) + (s or 0.0), 3) for r, s in zip(h["rain"], h["showers"])],
             "snow": [s or 0.0 for s in h["snowfall"]],
         }
-        for h in (loc["hourly"] for loc in results)
-    ]
+        for (_, key), h in zip(missing, (loc["hourly"] for loc in results))
+    }
+    cache.set_many(fresh, WEATHER_CACHE_S)
+    found.update(fresh)
+    return [found[key] for key in keys]

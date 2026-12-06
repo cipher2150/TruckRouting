@@ -4,7 +4,7 @@ from math import asin, cos, floor, radians, sin, sqrt
 
 EARTH_RADIUS_MI = 3958.8
 METERS_PER_MILE = 1609.344
-HEATMAP_CELLS_ACROSS = 28  # keeps a corridor to roughly 100-300 cells, i.e. at most 3 weather batches
+HEATMAP_CELLS_ACROSS = 28  # default grid density: roughly 100-350 cells for a corridor
 MIN_CELL_DEG = 0.1  # ~7 mi, about the resolution of the forecast models themselves
 
 
@@ -58,8 +58,8 @@ def checkpoints(points, known_times, length_m, interval_mi):
     ]
 
 
-def corridor_cells(paths):
-    """Grid cells covering every route plus one cell on each side.
+def corridor_cells(paths, cells_across=HEATMAP_CELLS_ACROSS):
+    """Grid cells covering every route plus one cell on each side; fewer cells_across = bigger cells.
 
     paths: list of [(lat, lon)]. Returns (lat_step, lon_step, [(lat, lon) cell centres]).
     Cells are square on the map: lon_step is widened by 1/cos(latitude).
@@ -69,7 +69,7 @@ def corridor_cells(paths):
     lons = [p[1] for p in pts]
     k = cos(radians((min(lats) + max(lats)) / 2))
     span = max(max(lats) - min(lats), (max(lons) - min(lons)) * k)
-    lat_step = max(span / HEATMAP_CELLS_ACROSS, MIN_CELL_DEG)
+    lat_step = max(span / cells_across, MIN_CELL_DEG)
     lon_step = lat_step / k
     cells = set()
     for lat, lon in pts:

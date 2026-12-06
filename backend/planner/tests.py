@@ -1,6 +1,9 @@
+from unittest import mock
+
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
-from . import geo, risk
+from . import geo, providers, risk
 from .risk import HIGH, LOW, MODERATE, NO_TRAVEL, SEVERE
 
 
@@ -88,9 +91,28 @@ class GeoTest(SimpleTestCase):
         self.assertAlmostEqual(cps[1]["secs"], 3600 * 25 / 69.09, delta=1)
         self.assertEqual(cps[-1]["secs"], 3600)
 
+    def test_fewer_cells_across_means_fewer_cells(self):
+        path = [[(40.0 + t / 1000, -110.0 + t / 50) for t in range(1001)]]  # dense like a real route
+        self.assertLess(len(geo.corridor_cells(path, 12)[2]), len(geo.corridor_cells(path)[2]))
+
     def test_corridor_covers_route_with_one_cell_margin(self):
         lat_step, lon_step, cells = geo.corridor_cells([[(40.0, -100.0), (41.0, -99.0)]])
         self.assertGreaterEqual(lat_step, geo.MIN_CELL_DEG)
         for lat, lon in [(40.0, -100.0), (41.0, -99.0)]:
             near = [c for c in cells if abs(c[0] - lat) <= lat_step and abs(c[1] - lon) <= lon_step]
             self.assertGreaterEqual(len(near), 4)
+
+
+class WeatherCacheTest(SimpleTestCase):
+    def test_second_request_for_same_points_is_served_from_cache(self):
+        cache.clear()
+        hourly = {"wind_speed_10m": [10.0], "rain": [0.1], "showers": [None], "snowfall": [0.0]}
+        with mock.patch.object(providers, "_get", side_effect=lambda url, params, name: [
+            {"hourly": hourly} for _ in params["latitude"].split(",")
+        ]) as get:
+            first = providers.hourly_weather([(1.0, 2.0), (3.0, 4.0)], 0, 3600)
+            second = providers.hourly_weather([(3.0, 4.0), (5.0, 6.0)], 0, 3600)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_args.args[1]["latitude"], "5.0000")  # only the new point was fetched
+        self.assertEqual(first[1], second[0])
+        self.assertEqual(second[1]["rain"], [0.1])
